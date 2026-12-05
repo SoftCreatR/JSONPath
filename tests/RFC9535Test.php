@@ -44,6 +44,34 @@ final class RFC9535Test extends TestCase
         self::assertSame(["$['a']"], (new JSONPath((object)['a' => 1]))->findPaths('$.a'));
     }
 
+    public function testFindNodesPreservesLocationsAndDuplicateNullMatches(): void
+    {
+        $document = (object)['0' => [(object)["a'b" => null], (object)['other' => 1]]];
+        $query = new JSONPath($document);
+        $match = ['value' => null, 'path' => "$['0'][0]['a\\'b']", 'segments' => ['0', 0, "a'b"]];
+
+        self::assertSame([['value' => $document, 'path' => '$', 'segments' => []]], $query->findNodes('$'));
+        self::assertSame([$match, $match], $query->findNodes('$.*[-2,0]["a\'b"]'));
+        self::assertSame([$match], $query->findNodes('$..["a\'b"]'));
+        self::assertSame([], $query->findNodes('$.missing'));
+    }
+
+    public function testFindNodesTracksFilteredAndSlicedIndexes(): void
+    {
+        $query = new JSONPath((object)['items' => [[1, 2], [3, 4]]], JSONPath::RFC9535);
+
+        self::assertSame([
+            ['value' => 4, 'path' => "$['items'][1][1]", 'segments' => ['items', 1, 1]],
+            ['value' => 3, 'path' => "$['items'][1][0]", 'segments' => ['items', 1, 0]],
+        ], $query->findNodes('$.items[?@[0] == 3][::-1]'));
+    }
+
+    public function testFindNodesRequiresRfcSyntaxInDefaultMode(): void
+    {
+        $this->expectException(JSONPathException::class);
+        (new JSONPath(null))->findNodes('rootless');
+    }
+
     /**
      * Nested relative filters must resolve absolute paths against the enclosing document.
      */

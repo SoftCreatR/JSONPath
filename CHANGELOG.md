@@ -1,5 +1,10 @@
 # Changelog
 
+### 2.3.0
+
+- Added `findNodes()` to return each RFC 9535 match with its value, normalized path, and typed path segments in a single evaluation.
+- Preserved node-list order, duplicate matches, and JSON `null` values. Object member names are strings and array indexes are integers.
+
 ### 2.2.1
 
 - Added PHP 8.2 support while retaining every existing query feature, including RFC 9535 mode and all 715 compliance cases.

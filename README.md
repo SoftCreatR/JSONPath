@@ -56,6 +56,9 @@ $query->find('$.books[?@.price < 10].title')->getData();
 $query->findPaths('$.books[?@.price < 10].title');
 // ["$['books'][0]['title']"]
 
+$query->findNodes('$.books[?@.price < 10].title');
+// [['value' => 'First', 'path' => "$['books'][0]['title']", 'segments' => ['books', 0, 'title']]]
+
 $query->find('$.books[*,0].title')->getData();
 // ['First', 'Second', 'First']
 ```
@@ -65,6 +68,8 @@ Decode JSON objects as objects, as above. PHP lists represent JSON arrays; objec
 RFC mode supports every selector kind in an ordered union, optional filter parentheses, Unicode member shorthands, JSON string escapes, negative and zero slice steps, logical precedence, and all five standard function extensions. Queries are parsed and type-checked before evaluation, including when the document is empty or a preceding segment has no matches. Invalid syntax raises `JSONPathException`.
 
 The flag is retained by returned `JSONPath` objects. Compiled queries are cached separately for each mode. `findPaths()` always uses RFC mode and returns one normalized path per match in node-list order, including duplicates. It does not change the document or the values returned by `find()`.
+
+`findNodes()` also uses RFC mode on every call. It evaluates the query once and returns each value with its normalized path and segments, preserving order, duplicates, and JSON `null`. Object member names are strings, including names such as `"0"`, and array indexes are integers. The root has path `$` and segments `[]`. A query with no matches returns `[]`.
 
 The default mode retains its existing extensions and restrictions, including rootless member queries, trimmed surrounding whitespace, trailing-comma unions, and the older filter parser. Choose RFC mode when queries must follow the standard; passing the community comparison suite alone does not establish RFC compliance.
 

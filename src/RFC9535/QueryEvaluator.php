@@ -17,6 +17,9 @@ use Flow\JSONPath\TokenType;
 
 /**
  * Evaluates compiled RFC selectors without casting objects into JSON arrays.
+ *
+ * @phpstan-type Node array{value: mixed, path: string, segments?: list<string|int>}
+ * @phpstan-type LocatedNode array{value: mixed, path: string, segments: list<string|int>}
  */
 final readonly class QueryEvaluator
 {
@@ -61,14 +64,29 @@ final readonly class QueryEvaluator
     }
 
     /**
+     * @param list<JSONPathToken> $tokens
+     * @return list<LocatedNode>
+     */
+    public function nodes(array $tokens): array
+    {
+        return $this->evaluate($tokens, true, $this->root, segments: true);
+    }
+
+    /**
      * Applies segments in node-list order; descendants visit parents before their children.
      *
      * @param list<JSONPathToken> $tokens
-     * @return list<array{value: mixed, path: string}>
+     * @return ($segments is true ? list<LocatedNode> : list<Node>)
      */
-    private function evaluate(array $tokens, bool $paths, mixed $input): array
+    private function evaluate(array $tokens, bool $paths, mixed $input, bool $segments = false): array
     {
-        $nodes = [['value' => $input, 'path' => '$']];
+        $root = ['value' => $input, 'path' => '$'];
+
+        if ($segments) {
+            $root['segments'] = [];
+        }
+
+        $nodes = [$root];
         $recursive = false;
 
         foreach ($tokens as $token) {
@@ -98,8 +116,8 @@ final readonly class QueryEvaluator
     /**
      * Visits containers with their original values and locations intact.
      *
-     * @param array{value: mixed, path: string} $node
-     * @param list<array{value: mixed, path: string}> $result
+     * @param Node $node
+     * @param list<Node> $result
      */
     private function descendants(array $node, JSONPathToken $token, bool $paths, array &$result): void
     {
@@ -113,8 +131,8 @@ final readonly class QueryEvaluator
     /**
      * Applies one selector or an ordered union to one input node.
      *
-     * @param array{value: mixed, path: string} $node
-     * @param list<array{value: mixed, path: string}> $result
+     * @param Node $node
+     * @param list<Node> $result
      */
     private function select(array $node, JSONPathToken $token, bool $paths, array &$result): void
     {
@@ -159,13 +177,17 @@ final readonly class QueryEvaluator
             $members = \is_object($value) ? \get_object_vars($value) : [];
 
             if (\array_key_exists($key, $members)) {
-                $result[] = ['value' => $members[$key], 'path' => $paths ? $node['path'] . StringLiteral::normalized($key) : ''];
+                $result[] = isset($node['segments'])
+                    ? self::locatedChild($node, $key, $members[$key])
+                    : ['value' => $members[$key], 'path' => $paths ? $node['path'] . StringLiteral::normalized($key) : ''];
             }
         } elseif (\is_array($value) && \array_is_list($value)) {
             $index = $key < 0 ? \count($value) + $key : $key;
 
             if (\array_key_exists($index, $value)) {
-                $result[] = ['value' => $value[$index], 'path' => $paths ? $node['path'] . '[' . $index . ']' : ''];
+                $result[] = isset($node['segments'])
+                    ? self::locatedChild($node, $index, $value[$index])
+                    : ['value' => $value[$index], 'path' => $paths ? $node['path'] . '[' . $index . ']' : ''];
             }
         }
     }
@@ -173,8 +195,8 @@ final readonly class QueryEvaluator
     /**
      * Iterates immediate children in the container's iteration order.
      *
-     * @param array{value: mixed, path: string} $node
-     * @return \Generator<int, array{value: mixed, path: string}>
+     * @param Node $node
+     * @return \Generator<int, Node>
      */
     private function children(array $node, bool $paths): \Generator
     {
@@ -182,21 +204,38 @@ final readonly class QueryEvaluator
 
         if (\is_object($value)) {
             foreach (\get_object_vars($value) as $key => $child) {
-                yield ['value' => $child, 'path' => $paths ? $node['path'] . StringLiteral::normalized((string)$key) : ''];
+                yield isset($node['segments'])
+                    ? self::locatedChild($node, (string)$key, $child)
+                    : ['value' => $child, 'path' => $paths ? $node['path'] . StringLiteral::normalized((string)$key) : ''];
             }
         } elseif (\is_array($value) && \array_is_list($value)) {
             foreach ($value as $index => $child) {
-                yield ['value' => $child, 'path' => $paths ? $node['path'] . '[' . $index . ']' : ''];
+                yield isset($node['segments'])
+                    ? self::locatedChild($node, $index, $child)
+                    : ['value' => $child, 'path' => $paths ? $node['path'] . '[' . $index . ']' : ''];
             }
         }
     }
 
     /**
+     * @param LocatedNode $parent
+     * @return LocatedNode
+     */
+    private static function locatedChild(array $parent, string|int $segment, mixed $value): array
+    {
+        return [
+            'value' => $value,
+            'path' => $parent['path'] . (\is_int($segment) ? '[' . $segment . ']' : StringLiteral::normalized($segment)),
+            'segments' => [...$parent['segments'], $segment],
+        ];
+    }
+
+    /**
      * Applies bounded positive or negative slices; a zero step selects nothing.
      *
-     * @param array{value: mixed, path: string} $node
+     * @param Node $node
      * @param array{start: ?int, end: ?int, step: ?int} $slice
-     * @param list<array{value: mixed, path: string}> $result
+     * @param list<Node> $result
      */
     private function slice(array $node, array $slice, bool $paths, array &$result): void
     {
@@ -218,7 +257,9 @@ final readonly class QueryEvaluator
         $end = \max($minimum, \min($maximum, $end));
 
         for ($index = $start; $step > 0 ? $index < $end : $index > $end; $index += $step) {
-            $result[] = ['value' => $value[$index], 'path' => $paths ? $node['path'] . '[' . $index . ']' : ''];
+            $result[] = isset($node['segments'])
+                ? self::locatedChild($node, $index, $value[$index])
+                : ['value' => $value[$index], 'path' => $paths ? $node['path'] . '[' . $index . ']' : ''];
         }
     }
 }

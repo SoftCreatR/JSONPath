@@ -177,6 +177,19 @@ class JSONPath implements ArrayAccess, Iterator, JsonSerializable, Countable
         return (new QueryEvaluator($this->data))->paths($query->parseTokens($expression));
     }
 
+    /**
+     * Returns each RFC 9535 match with its normalized path and typed path segments.
+     *
+     * @return list<array{value: mixed, path: string, segments: list<string|int>}>
+     * @throws JSONPathException
+     */
+    public function findNodes(string $expression): array
+    {
+        $query = new self($this->data, self::RFC9535);
+
+        return (new QueryEvaluator($this->data))->nodes($query->parseTokens($expression));
+    }
+
     public function getData(): mixed
     {
         return $this->data;
